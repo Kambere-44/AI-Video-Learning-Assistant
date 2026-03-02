@@ -1,0 +1,6 @@
+streamlit
+openai==0.27.2
+youtube-transcript-api
+pydub
+python-dotenv
+ffmpeg-python

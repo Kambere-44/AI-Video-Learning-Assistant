@@ -77,41 +77,41 @@ def run_quiz_bot():
             return str(e)
 
 
-def generate_quiz_questions(text):
+    def generate_quiz_questions(text):
 
-    # Prevent freezing
-    text = text[:6000]
+        # Prevent freezing
+        text = text[:6000]
 
-    try:
-        response = client.responses.create(
-            model="gpt-5-mini",
-            input=f"""
-Generate 5 multiple choice questions from the following text.
-Each must have exactly ONE correct answer marked with *.
+        try:
+            response = client.responses.create(
+                model="gpt-5-mini",
+                input=f"""
+    Generate 5 multiple choice questions from the following text.
+    Each must have exactly ONE correct answer marked with *.
 
-Format:
+    Format:
 
-1. Question
-a) *Correct answer
-b) Wrong
-c) Wrong
-d) Wrong
+    1. Question
+    a) *Correct answer
+    b) Wrong
+    c) Wrong
+    d) Wrong
 
-Text:
-{text}
-""",
-            max_output_tokens=800,
-        )
+    Text:
+    {text}
+    """,
+                max_output_tokens=800,
+            )
 
-        # ✅ Safe extraction
-        if response.output_text:
-            return response.output_text
-        else:
+            # ✅ Safe extraction
+            if response.output_text:
+                return response.output_text
+            else:
+                return ""
+
+        except Exception as e:
+            st.error(f"Quiz generation error: {str(e)}")
             return ""
-
-    except Exception as e:
-        st.error(f"Quiz generation error: {str(e)}")
-        return ""
 
 
     # ------------------------------------

@@ -77,11 +77,12 @@ def run_quiz_bot():
             return str(e)
 
 
-    def generate_quiz_questions(text):
+def generate_quiz_questions(text):
 
-        # 🔥 Prevent freezing
-        text = text[:6000]
+    # Prevent freezing
+    text = text[:6000]
 
+    try:
         response = client.responses.create(
             model="gpt-5-mini",
             input=f"""
@@ -99,44 +100,18 @@ d) Wrong
 Text:
 {text}
 """,
-            max_output_tokens=800,  # reduced from 1500
+            max_output_tokens=800,
         )
 
-        return response.output[0].content[0].text
+        # ✅ Safe extraction
+        if response.output_text:
+            return response.output_text
+        else:
+            return ""
 
-
-    def parse_quiz_questions(quiz_text):
-        questions = []
-        blocks = quiz_text.split("\n\n")
-
-        for block in blocks:
-            lines = block.strip().split("\n")
-            if len(lines) < 5:
-                continue
-
-            question = lines[0]
-            choices = []
-            correct_answer = None
-
-            for line in lines[1:5]:
-                if ") " in line:
-                    choice = line.split(") ", 1)[1]
-                    if choice.startswith("*"):
-                        correct_answer = choice[1:]
-                        choices.append(correct_answer)
-                    else:
-                        choices.append(choice)
-
-            if correct_answer:
-                questions.append(
-                    {
-                        "question": question,
-                        "choices": choices,
-                        "correct_answer": correct_answer,
-                    }
-                )
-
-        return questions
+    except Exception as e:
+        st.error(f"Quiz generation error: {str(e)}")
+        return ""
 
 
     # ------------------------------------

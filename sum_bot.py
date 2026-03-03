@@ -12,36 +12,51 @@ import openai
 # ----------------------------
 # MAIN FUNCTION FOR APP.PY
 # ----------------------------
-
 def run_summary_bot():
 
     st.header("📄 Summary Bot")
 
-    # Get API key from Hugging Face Secrets
     openai.api_key = st.secrets["OPENAI_API_KEY"]
 
-    # ----------------------------
+    # --------------------------------
     # HELPER FUNCTIONS
-    # ----------------------------
+    # --------------------------------
 
     def convert_to_supported_format(file):
         audio = AudioSegment.from_file(file)
+
+        # Convert to mono
+        audio = audio.set_channels(1)
+
+        # Lower sample rate
+        audio = audio.set_frame_rate(16000)
+
         buffer = io.BytesIO()
-        audio.export(buffer, format="wav")
+
+        # Export compressed MP3 (64kbps)
+        audio.export(buffer, format="mp3", bitrate="64k")
+
         buffer.seek(0)
         return buffer
+
 
     def transcribe_audio(file):
         file = convert_to_supported_format(file)
 
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as temp_file:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".mp3") as temp_file:
             temp_file.write(file.getvalue())
             temp_file_path = temp_file.name
 
-        # 🔥 Size check
-        if os.path.getsize(temp_file_path) > 25 * 1024 * 1024:
+        # 🔥 CHECK FILE SIZE (25MB LIMIT)
+        max_size = 25 * 1024 * 1024  # 25MB in bytes
+        file_size = os.path.getsize(temp_file_path)
+
+        if file_size > max_size:
             os.remove(temp_file_path)
-            return "Error: File exceeds 25MB limit. Please upload a smaller file (max 25MB)."
+            return {
+                "error": True,
+                "message": "⚠️ File is too large to transcribe. Maximum allowed size is 25MB. Please upload a smaller file."
+            }
 
         try:
             with open(temp_file_path, "rb") as audio_file:
@@ -49,14 +64,22 @@ def run_summary_bot():
                     "whisper-1",
                     audio_file
                 )
-            return transcript["text"]
+
+            return {
+                "error": False,
+                "text": transcript["text"]
+            }
 
         except Exception as e:
-            return f"Error in transcription: {str(e)}"
+            return {
+                "error": True,
+                "message": f"Error in transcription: {str(e)}"
+            }
 
         finally:
             if os.path.exists(temp_file_path):
-            os.remove(temp_file_path)
+                os.remove(temp_file_path)
+
 
     def get_transcript(url):
         try:
@@ -64,15 +87,12 @@ def run_summary_bot():
             if match:
                 video_id = match.group(1)
                 transcript = YouTubeTranscriptApi.get_transcript(video_id)
-                transcript_text = " ".join(
-                    [entry["text"] for entry in transcript]
-                )
-                return transcript_text
+                return " ".join([entry["text"] for entry in transcript])
             else:
                 return "No video ID found in URL."
-
         except Exception as e:
             return f"Error: {str(e)}"
+
 
     def summarize_text(text):
         try:
@@ -93,9 +113,9 @@ def run_summary_bot():
         except Exception as e:
             return f"Error in summarizing text: {str(e)}"
 
-    # ----------------------------
+    # --------------------------------
     # STREAMLIT UI
-    # ----------------------------
+    # --------------------------------
 
     option = st.selectbox(
         "Choose input type",
@@ -103,19 +123,19 @@ def run_summary_bot():
     )
 
     if option == "YouTube URL":
-        youtube_url = st.text_input(
-            "YouTube URL",
-            placeholder="Enter YouTube URL here...",
-        )
+        youtube_url = st.text_input("YouTube URL")
 
         if st.button("Generate Summary"):
             with st.spinner("Fetching transcript..."):
                 transcript = get_transcript(youtube_url)
 
-            with st.spinner("Generating summary..."):
-                summary = summarize_text(transcript)
+            if "Error" in transcript:
+                st.error(transcript)
+            else:
+                with st.spinner("Generating summary..."):
+                    summary = summarize_text(transcript)
 
-            st.text_area("Summary", summary, height=250)
+                st.text_area("Summary", summary, height=250)
 
     elif option == "Upload audio/video file":
         uploaded_file = st.file_uploader(
@@ -125,10 +145,14 @@ def run_summary_bot():
 
         if uploaded_file is not None:
             if st.button("Generate Summary"):
+
                 with st.spinner("Transcribing audio..."):
-                    transcript_text = transcribe_audio(uploaded_file)
+                    result = transcribe_audio(uploaded_file)
 
-                with st.spinner("Generating summary..."):
-                    summary = summarize_text(transcript_text)
+                if result["error"]:
+                    st.error(result["message"])
+                else:
+                    with st.spinner("Generating summary..."):
+                        summary = summarize_text(result["text"])
 
-                st.text_area("Summary", summary, height=250)
+                    st.text_area("Summary", summary, height=250)

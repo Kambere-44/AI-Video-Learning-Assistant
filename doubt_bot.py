@@ -78,30 +78,33 @@ def run_doubt_bot():
 
 
     def answer_question(transcript, question):
+
         try:
-            # Limit transcript to prevent timeout
-            transcript = transcript[:6000]
+            transcript = transcript[:6000]  # prevent timeout
 
             response = client.responses.create(
                 model="gpt-5-mini",
                 input=f"""
-Using the following transcript as context,
-answer the question clearly and accurately.
+    Using the following transcript as context,
+    answer the question clearly and accurately.
 
-Transcript:
-{transcript}
+    Transcript:
+    {transcript}
 
-Question:
-{question}
-""",
+    Question:
+    {question}
+    """,
                 max_output_tokens=200,
             )
 
-            return response.output[0].content[0].text
+            # ✅ Safe extraction
+            if response.output_text:
+                return response.output_text
+            else:
+                return "No answer generated."
 
         except Exception as e:
             return f"Error in answering question: {str(e)}"
-
 
     # --------------------------------
     # STREAMLIT UI

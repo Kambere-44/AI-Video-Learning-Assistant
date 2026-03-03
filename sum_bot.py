@@ -87,11 +87,9 @@ def run_summary_bot():
                 return "Error: Invalid YouTube URL"
 
             video_id = match.group(1)
+            transcript = YouTubeTranscriptApi.get_transcript(video_id)
 
-            api = YouTubeTranscriptApi()
-            transcript = api.fetch(video_id)
-
-            return " ".join([t.text for t in transcript])
+            return " ".join([t["text"] for t in transcript])
 
         except Exception as e:
             return f"Error: {str(e)}"

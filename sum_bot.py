@@ -108,7 +108,7 @@ def run_summary_bot():
                         "content": f"Provide a concise summary of the following text:\n\n{text}",
                     },
                 ],
-                max_tokens=200,
+                max_completion_tokens=200,
             )
 
             return response["choices"][0]["message"]["content"].strip()

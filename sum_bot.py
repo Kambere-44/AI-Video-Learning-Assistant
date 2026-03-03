@@ -94,22 +94,21 @@ def run_summary_bot():
 
 
     def summarize_text(text):
-        try:
-            # Limit transcript size to avoid timeout
-            text = text[:6000]
 
+        text = text[:6000]
+
+        try:
             response = client.responses.create(
                 model="gpt-5-mini",
                 input=f"Provide a concise summary of the following text:\n\n{text}",
                 max_output_tokens=200,
             )
 
-            return response.output[0].content[0].text
+            # ✅ SAFE extraction
+            return response.output_text
 
         except Exception as e:
             return f"Error in summarizing text: {str(e)}"
-
-
     # --------------------------------
     # STREAMLIT UI
     # --------------------------------

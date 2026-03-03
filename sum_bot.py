@@ -97,7 +97,7 @@ def run_summary_bot():
     def summarize_text(text):
         try:
             response = openai.ChatCompletion.create(
-                model="gpt-3.5-turbo",
+                model="gpt-5-mini",
                 messages=[
                     {"role": "system", "content": "You are a helpful assistant."},
                     {
@@ -106,6 +106,7 @@ def run_summary_bot():
                     },
                 ],
                 max_tokens=200,
+                text = text[:6000],
             )
 
             return response["choices"][0]["message"]["content"].strip()

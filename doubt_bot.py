@@ -66,7 +66,7 @@ def run_doubt_bot():
     def answer_question(transcript, question):
         try:
             response = openai.ChatCompletion.create(
-                model="gpt-3.5-turbo",
+                model="gpt-5-mini",
                 messages=[
                     {"role": "system", "content": "You are a helpful assistant."},
                     {

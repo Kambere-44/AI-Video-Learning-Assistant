@@ -66,18 +66,19 @@ def run_quiz_bot():
 
     def summarize_text(text):
         response = openai.ChatCompletion.create(
-            model="gpt-3.5-turbo",
+
+            model="gpt-5-mini",
             messages=[
                 {"role": "system", "content": "Summarize the text."},
                 {"role": "user", "content": text},
             ],
-            max_tokens=200,
+            max_tokens=600,
         )
         return response["choices"][0]["message"]["content"].strip()
 
     def generate_quiz_questions(text):
         response = openai.ChatCompletion.create(
-            model="gpt-3.5-turbo",
+            model="gpt-5-mini",
             messages=[
                 {
                     "role": "system",

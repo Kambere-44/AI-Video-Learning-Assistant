@@ -82,13 +82,17 @@ def run_summary_bot():
 
     def get_transcript(url):
         try:
-            match = re.search(r"(?:v=|\/)([0-9A-Za-z_-]{11}).*", url)
-            if match:
-                video_id = match.group(1)
-                transcript = YouTubeTranscriptApi.get_transcript(video_id)
-                return " ".join([entry["text"] for entry in transcript])
-            else:
-                return "No video ID found in URL."
+            match = re.search(r"(?:v=|\/)([0-9A-Za-z_-]{11})", url)
+            if not match:
+                return "Error: Invalid YouTube URL"
+
+            video_id = match.group(1)
+
+            api = YouTubeTranscriptApi()
+            transcript = api.fetch(video_id)
+
+            return " ".join([t.text for t in transcript])
+
         except Exception as e:
             return f"Error: {str(e)}"
 

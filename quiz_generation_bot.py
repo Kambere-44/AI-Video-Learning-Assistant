@@ -2,11 +2,10 @@ import os
 import io
 import re
 import tempfile
-import warnings
 import streamlit as st
-import openai
 from youtube_transcript_api import YouTubeTranscriptApi
 from pydub import AudioSegment
+from openai import OpenAI
 
 
 # ------------------------------------
@@ -16,8 +15,7 @@ def run_quiz_bot():
 
     st.header("📝 Quiz Generator")
 
-    # Hugging Face Secret
-    openai.api_key = st.secrets["OPENAI_API_KEY"]
+    client = OpenAI(api_key=st.secrets["OPENAI_API_KEY"])
 
     # ------------------------------------
     # HELPERS
@@ -25,31 +23,45 @@ def run_quiz_bot():
 
     def convert_to_supported_format(file):
         audio = AudioSegment.from_file(file)
+
+        # Compress for safety
+        audio = audio.set_channels(1)
+        audio = audio.set_frame_rate(16000)
+
         buffer = io.BytesIO()
-        audio.export(buffer, format="wav")
+        audio.export(buffer, format="mp3", bitrate="64k")
         buffer.seek(0)
         return buffer
+
 
     def transcribe_audio(file):
         file = convert_to_supported_format(file)
 
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as temp_file:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".mp3") as temp_file:
             temp_file.write(file.getvalue())
             temp_path = temp_file.name
 
+        # 25MB check
+        max_size = 25 * 1024 * 1024
+        if os.path.getsize(temp_path) > max_size:
+            os.remove(temp_path)
+            return "Error: File exceeds 25MB limit."
+
         try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")
-                with open(temp_path, "rb") as audio_file:
-                    transcript = openai.Audio.transcribe(
-                        "whisper-1",
-                        audio_file,
-                    )
-            return transcript["text"]
+            with open(temp_path, "rb") as audio_file:
+                transcript = client.audio.transcriptions.create(
+                    model="whisper-1",
+                    file=audio_file,
+                )
+            return transcript.text
+
         except Exception as e:
             return f"Error in transcription: {str(e)}"
+
         finally:
-            os.remove(temp_path)
+            if os.path.exists(temp_path):
+                os.remove(temp_path)
+
 
     def get_transcript(url):
         try:
@@ -64,26 +76,16 @@ def run_quiz_bot():
         except Exception as e:
             return str(e)
 
-    def summarize_text(text):
-        response = openai.ChatCompletion.create(
-
-            model="gpt-5-mini",
-            messages=[
-                {"role": "system", "content": "Summarize the text."},
-                {"role": "user", "content": text},
-            ],
-            max_tokens=600,
-        )
-        return response["choices"][0]["message"]["content"].strip()
 
     def generate_quiz_questions(text):
-        response = openai.ChatCompletion.create(
+
+        # 🔥 Prevent freezing
+        text = text[:6000]
+
+        response = client.responses.create(
             model="gpt-5-mini",
-            messages=[
-                {
-                    "role": "system",
-                    "content": """
-Generate 10 multiple choice questions.
+            input=f"""
+Generate 5 multiple choice questions from the following text.
 Each must have exactly ONE correct answer marked with *.
 
 Format:
@@ -93,14 +95,15 @@ a) *Correct answer
 b) Wrong
 c) Wrong
 d) Wrong
+
+Text:
+{text}
 """,
-                },
-                {"role": "user", "content": text},
-            ],
-            max_tokens=1500,
+            max_output_tokens=800,  # reduced from 1500
         )
 
-        return response["choices"][0]["message"]["content"]
+        return response.output[0].content[0].text
+
 
     def parse_quiz_questions(quiz_text):
         questions = []
@@ -135,6 +138,7 @@ d) Wrong
 
         return questions
 
+
     # ------------------------------------
     # SESSION STATE
     # ------------------------------------
@@ -144,6 +148,7 @@ d) Wrong
 
     if "generated" not in st.session_state:
         st.session_state.generated = False
+
 
     # ------------------------------------
     # INPUT OPTIONS
@@ -182,6 +187,7 @@ d) Wrong
                 quiz_text = generate_quiz_questions(transcript_text)
                 st.session_state.questions = parse_quiz_questions(quiz_text)
                 st.session_state.generated = True
+
 
     # ------------------------------------
     # DISPLAY QUIZ

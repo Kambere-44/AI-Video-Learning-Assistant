@@ -1,13 +1,11 @@
 import os
 import io
 import re
-import logging
-import warnings
 import tempfile
 import streamlit as st
 from youtube_transcript_api import YouTubeTranscriptApi
 from pydub import AudioSegment
-import openai
+from openai import OpenAI
 
 # ----------------------------
 # MAIN FUNCTION FOR APP.PY
@@ -16,7 +14,8 @@ def run_summary_bot():
 
     st.header("📄 Summary Bot")
 
-    openai.api_key = st.secrets["OPENAI_API_KEY"]
+    # Create OpenAI client (NEW SDK)
+    client = OpenAI(api_key=st.secrets["OPENAI_API_KEY"])
 
     # --------------------------------
     # HELPER FUNCTIONS
@@ -47,27 +46,27 @@ def run_summary_bot():
             temp_file.write(file.getvalue())
             temp_file_path = temp_file.name
 
-        # 🔥 CHECK FILE SIZE (25MB LIMIT)
-        max_size = 25 * 1024 * 1024  # 25MB in bytes
+        # 25MB LIMIT CHECK
+        max_size = 25 * 1024 * 1024
         file_size = os.path.getsize(temp_file_path)
 
         if file_size > max_size:
             os.remove(temp_file_path)
             return {
                 "error": True,
-                "message": "⚠️ File is too large to transcribe. Maximum allowed size is 25MB. Please upload a smaller file."
+                "message": "⚠️ File exceeds 25MB limit. Please upload a smaller file."
             }
 
         try:
             with open(temp_file_path, "rb") as audio_file:
-                transcript = openai.Audio.transcribe(
-                    "whisper-1",
-                    audio_file
+                transcript = client.audio.transcriptions.create(
+                    model="whisper-1",
+                    file=audio_file
                 )
 
             return {
                 "error": False,
-                "text": transcript["text"]
+                "text": transcript.text
             }
 
         except Exception as e:
@@ -96,25 +95,20 @@ def run_summary_bot():
 
     def summarize_text(text):
         try:
-            # 🔥 Limit transcript size to prevent timeout
+            # Limit transcript size to avoid timeout
             text = text[:6000]
 
-            response = openai.ChatCompletion.create(
+            response = client.responses.create(
                 model="gpt-5-mini",
-                messages=[
-                    {"role": "system", "content": "You are a helpful assistant."},
-                    {
-                        "role": "user",
-                        "content": f"Provide a concise summary of the following text:\n\n{text}",
-                    },
-                ],
-                max_completion_tokens=200,
+                input=f"Provide a concise summary of the following text:\n\n{text}",
+                max_output_tokens=200,
             )
 
-            return response["choices"][0]["message"]["content"].strip()
+            return response.output[0].content[0].text
 
         except Exception as e:
             return f"Error in summarizing text: {str(e)}"
+
 
     # --------------------------------
     # STREAMLIT UI

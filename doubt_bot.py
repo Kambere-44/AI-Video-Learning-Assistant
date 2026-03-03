@@ -5,7 +5,7 @@ import tempfile
 import streamlit as st
 from youtube_transcript_api import YouTubeTranscriptApi
 from pydub import AudioSegment
-import openai
+from openai import OpenAI
 
 
 # --------------------------------
@@ -15,8 +15,8 @@ def run_doubt_bot():
 
     st.header("❓ Doubt Solving Bot")
 
-    # Get API key from Hugging Face secrets
-    openai.api_key = st.secrets["OPENAI_API_KEY"]
+    # Create OpenAI client (NEW SDK)
+    client = OpenAI(api_key=st.secrets["OPENAI_API_KEY"])
 
     # --------------------------------
     # HELPER FUNCTIONS
@@ -24,10 +24,16 @@ def run_doubt_bot():
 
     def convert_to_supported_format(file):
         audio = AudioSegment.from_file(file)
+
+        # Optional compression for safety
+        audio = audio.set_channels(1)
+        audio = audio.set_frame_rate(16000)
+
         buffer = io.BytesIO()
-        audio.export(buffer, format="mp3")
+        audio.export(buffer, format="mp3", bitrate="64k")
         buffer.seek(0)
         return buffer
+
 
     def get_transcript(url):
         try:
@@ -35,14 +41,12 @@ def run_doubt_bot():
             if match:
                 video_id = match.group(1)
                 transcript = YouTubeTranscriptApi.get_transcript(video_id)
-                transcript_text = " ".join(
-                    [entry["text"] for entry in transcript]
-                )
-                return transcript_text
+                return " ".join([entry["text"] for entry in transcript])
             else:
                 return "No video ID found in URL."
         except Exception as e:
             return f"Error: {str(e)}"
+
 
     def transcribe_audio(file):
         file = convert_to_supported_format(file)
@@ -51,27 +55,36 @@ def run_doubt_bot():
             temp_file.write(file.getvalue())
             temp_file_path = temp_file.name
 
+        # 25MB safety check
+        max_size = 25 * 1024 * 1024
+        if os.path.getsize(temp_file_path) > max_size:
+            os.remove(temp_file_path)
+            return "Error: File exceeds 25MB limit."
+
         try:
             with open(temp_file_path, "rb") as audio_file:
-                transcript = openai.Audio.transcribe(
-                    "whisper-1",
-                    audio_file
+                transcript = client.audio.transcriptions.create(
+                    model="whisper-1",
+                    file=audio_file
                 )
-            return transcript["text"]
+            return transcript.text
+
         except Exception as e:
             return f"Error in transcription: {str(e)}"
+
         finally:
-            os.remove(temp_file_path)
+            if os.path.exists(temp_file_path):
+                os.remove(temp_file_path)
+
 
     def answer_question(transcript, question):
         try:
-            response = openai.ChatCompletion.create(
+            # Limit transcript to prevent timeout
+            transcript = transcript[:6000]
+
+            response = client.responses.create(
                 model="gpt-5-mini",
-                messages=[
-                    {"role": "system", "content": "You are a helpful assistant."},
-                    {
-                        "role": "user",
-                        "content": f"""
+                input=f"""
 Using the following transcript as context,
 answer the question clearly and accurately.
 
@@ -81,15 +94,14 @@ Transcript:
 Question:
 {question}
 """,
-                    },
-                ],
-                max_tokens=200,
+                max_output_tokens=200,
             )
 
-            return response["choices"][0]["message"]["content"].strip()
+            return response.output[0].content[0].text
 
         except Exception as e:
             return f"Error in answering question: {str(e)}"
+
 
     # --------------------------------
     # STREAMLIT UI
@@ -99,8 +111,6 @@ Question:
         "Choose input type",
         ("YouTube URL", "Upload audio/video file"),
     )
-
-    transcript = None
 
     if option == "YouTube URL":
         youtube_url = st.text_input(

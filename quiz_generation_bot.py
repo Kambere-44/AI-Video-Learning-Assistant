@@ -8,9 +8,6 @@ from pydub import AudioSegment
 from openai import OpenAI
 
 
-# ------------------------------------
-# MAIN FUNCTION FOR app.py
-# ------------------------------------
 def run_quiz_bot():
 
     st.header("📝 Quiz Generator")
@@ -23,8 +20,6 @@ def run_quiz_bot():
 
     def convert_to_supported_format(file):
         audio = AudioSegment.from_file(file)
-
-        # Compress for safety
         audio = audio.set_channels(1)
         audio = audio.set_frame_rate(16000)
 
@@ -41,7 +36,6 @@ def run_quiz_bot():
             temp_file.write(file.getvalue())
             temp_path = temp_file.name
 
-        # 25MB check
         max_size = 25 * 1024 * 1024
         if os.path.getsize(temp_path) > max_size:
             os.remove(temp_path)
@@ -77,37 +71,65 @@ def run_quiz_bot():
             return str(e)
 
 
+    # ✅ PARSER MUST EXIST BEFORE CALLING IT
+    def parse_quiz_questions(quiz_text):
+        questions = []
+        blocks = quiz_text.split("\n\n")
+
+        for block in blocks:
+            lines = block.strip().split("\n")
+            if len(lines) < 5:
+                continue
+
+            question = lines[0]
+            choices = []
+            correct_answer = None
+
+            for line in lines[1:5]:
+                if ") " in line:
+                    choice = line.split(") ", 1)[1]
+                    if choice.startswith("*"):
+                        correct_answer = choice[1:]
+                        choices.append(correct_answer)
+                    else:
+                        choices.append(choice)
+
+            if correct_answer:
+                questions.append({
+                    "question": question,
+                    "choices": choices,
+                    "correct_answer": correct_answer
+                })
+
+        return questions
+
+
     def generate_quiz_questions(text):
 
-        # Prevent freezing
         text = text[:6000]
 
         try:
             response = client.responses.create(
                 model="gpt-5-mini",
                 input=f"""
-    Generate 5 multiple choice questions from the following text.
-    Each must have exactly ONE correct answer marked with *.
+Generate 5 multiple choice questions.
+Each must have exactly ONE correct answer marked with *.
 
-    Format:
+Format:
 
-    1. Question
-    a) *Correct answer
-    b) Wrong
-    c) Wrong
-    d) Wrong
+1. Question
+a) *Correct answer
+b) Wrong
+c) Wrong
+d) Wrong
 
-    Text:
-    {text}
-    """,
+Text:
+{text}
+""",
                 max_output_tokens=800,
             )
 
-            # ✅ Safe extraction
-            if response.output_text:
-                return response.output_text
-            else:
-                return ""
+            return response.output_text or ""
 
         except Exception as e:
             st.error(f"Quiz generation error: {str(e)}")
@@ -133,8 +155,6 @@ def run_quiz_bot():
         "Choose input type",
         ("YouTube URL", "Upload audio/video file"),
     )
-
-    transcript_text = ""
 
     if option == "YouTube URL":
         url = st.text_input("Enter YouTube URL")

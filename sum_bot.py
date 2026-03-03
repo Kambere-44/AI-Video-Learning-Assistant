@@ -96,9 +96,6 @@ def run_summary_bot():
 
     def summarize_text(text):
         try:
-            # 🔥 Limit transcript size to prevent timeout
-            text = text[:6000]
-
             response = openai.ChatCompletion.create(
                 model="gpt-5-mini",
                 messages=[

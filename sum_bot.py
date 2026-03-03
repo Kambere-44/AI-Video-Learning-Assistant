@@ -38,20 +38,24 @@ def run_summary_bot():
             temp_file.write(file.getvalue())
             temp_file_path = temp_file.name
 
+        # 🔥 Size check
+        if os.path.getsize(temp_file_path) > 25 * 1024 * 1024:
+            os.remove(temp_file_path)
+            return "Error: File exceeds 25MB limit. Please upload a smaller file (max 25MB)."
+
         try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")
-                with open(temp_file_path, "rb") as audio_file:
-                    transcript = openai.Audio.transcribe(
-                        "whisper-1",
-                        audio_file
-                    )
+            with open(temp_file_path, "rb") as audio_file:
+                transcript = openai.Audio.transcribe(
+                    "whisper-1",
+                    audio_file
+                )
             return transcript["text"]
 
         except Exception as e:
             return f"Error in transcription: {str(e)}"
 
         finally:
+            if os.path.exists(temp_file_path):
             os.remove(temp_file_path)
 
     def get_transcript(url):

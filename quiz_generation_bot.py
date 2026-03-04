@@ -1,212 +1,199 @@
 import os
 import io
-import re
 import tempfile
 import streamlit as st
-from youtube_transcript_api import YouTubeTranscriptApi
 from pydub import AudioSegment
 from openai import OpenAI
 
-
 def run_quiz_bot():
 
-    st.header("📝 Quiz Generator")
+```
+st.header("📝 Quiz Generator")
 
-    client = OpenAI(api_key=st.secrets["OPENAI_API_KEY"])
-
-    # ------------------------------------
-    # HELPERS
-    # ------------------------------------
-
-    def convert_to_supported_format(file):
-        audio = AudioSegment.from_file(file)
-        audio = audio.set_channels(1)
-        audio = audio.set_frame_rate(16000)
-
-        buffer = io.BytesIO()
-        audio.export(buffer, format="mp3", bitrate="64k")
-        buffer.seek(0)
-        return buffer
+client = OpenAI(api_key=st.secrets["OPENAI_API_KEY"])
 
 
-    def transcribe_audio(file):
-        file = convert_to_supported_format(file)
+# ------------------------------------
+# HELPERS
+# ------------------------------------
 
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".mp3") as temp_file:
-            temp_file.write(file.getvalue())
-            temp_path = temp_file.name
+def convert_to_supported_format(file):
+    audio = AudioSegment.from_file(file)
+    audio = audio.set_channels(1)
+    audio = audio.set_frame_rate(16000)
 
-        max_size = 25 * 1024 * 1024
-        if os.path.getsize(temp_path) > max_size:
+    buffer = io.BytesIO()
+    audio.export(buffer, format="mp3", bitrate="64k")
+    buffer.seek(0)
+
+    return buffer
+
+
+def transcribe_audio(file):
+    file = convert_to_supported_format(file)
+
+    with tempfile.NamedTemporaryFile(delete=False, suffix=".mp3") as temp_file:
+        temp_file.write(file.getvalue())
+        temp_path = temp_file.name
+
+    max_size = 25 * 1024 * 1024
+    if os.path.getsize(temp_path) > max_size:
+        os.remove(temp_path)
+        return "Error: File exceeds 25MB limit."
+
+    try:
+        with open(temp_path, "rb") as audio_file:
+            transcript = client.audio.transcriptions.create(
+                model="whisper-1",
+                file=audio_file,
+            )
+
+        return transcript.text
+
+    except Exception as e:
+        return f"Error in transcription: {str(e)}"
+
+    finally:
+        if os.path.exists(temp_path):
             os.remove(temp_path)
-            return "Error: File exceeds 25MB limit."
-
-        try:
-            with open(temp_path, "rb") as audio_file:
-                transcript = client.audio.transcriptions.create(
-                    model="whisper-1",
-                    file=audio_file,
-                )
-            return transcript.text
-
-        except Exception as e:
-            return f"Error in transcription: {str(e)}"
-
-        finally:
-            if os.path.exists(temp_path):
-                os.remove(temp_path)
 
 
-    def get_transcript(url):
-        try:
-            match = re.search(r"(?:v=|\/)([0-9A-Za-z_-]{11}).*", url)
-            if not match:
-                return "Error: Invalid YouTube URL"
+def parse_quiz_questions(quiz_text):
 
-            video_id = match.group(1)
-            transcript = YouTubeTranscriptApi.get_transcript(video_id)
-            return " ".join([t["text"] for t in transcript])
+    questions = []
+    blocks = quiz_text.split("\n\n")
 
-        except Exception as e:
-            return str(e)
+    for block in blocks:
 
+        lines = block.strip().split("\n")
 
-    # ✅ PARSER MUST EXIST BEFORE CALLING IT
-    def parse_quiz_questions(quiz_text):
-        questions = []
-        blocks = quiz_text.split("\n\n")
+        if len(lines) < 5:
+            continue
 
-        for block in blocks:
-            lines = block.strip().split("\n")
-            if len(lines) < 5:
-                continue
+        question = lines[0]
+        choices = []
+        correct_answer = None
 
-            question = lines[0]
-            choices = []
-            correct_answer = None
+        for line in lines[1:5]:
 
-            for line in lines[1:5]:
-                if ") " in line:
-                    choice = line.split(") ", 1)[1]
-                    if choice.startswith("*"):
-                        correct_answer = choice[1:]
-                        choices.append(correct_answer)
-                    else:
-                        choices.append(choice)
+            if ") " in line:
 
-            if correct_answer:
-                questions.append({
+                choice = line.split(") ", 1)[1]
+
+                if choice.startswith("*"):
+                    correct_answer = choice[1:]
+                    choices.append(correct_answer)
+                else:
+                    choices.append(choice)
+
+        if correct_answer:
+
+            questions.append(
+                {
                     "question": question,
                     "choices": choices,
-                    "correct_answer": correct_answer
-                })
+                    "correct_answer": correct_answer,
+                }
+            )
 
-        return questions
+    return questions
 
 
-    def generate_quiz_questions(text):
+def generate_quiz_questions(text):
 
-        text = text[:6000]
+    text = text[:6000]
 
-        try:
-            response = client.responses.create(
-                model="gpt-5-mini",
-                input=f"""
+    try:
+        response = client.responses.create(
+            model="gpt-5-mini",
+            input=f"""
+```
+
 Generate 5 multiple choice questions.
 Each must have exactly ONE correct answer marked with *.
 
 Format:
 
 1. Question
-a) *Correct answer
-b) Wrong
-c) Wrong
-d) Wrong
+   a) *Correct answer
+   b) Wrong
+   c) Wrong
+   d) Wrong
 
 Text:
 {text}
 """,
-                max_output_tokens=800,
-            )
+max_output_tokens=800,
+)
 
-            return response.output_text or ""
+```
+        return response.output_text or ""
 
-        except Exception as e:
-            st.error(f"Quiz generation error: {str(e)}")
-            return ""
-
-
-    # ------------------------------------
-    # SESSION STATE
-    # ------------------------------------
-
-    if "questions" not in st.session_state:
-        st.session_state.questions = []
-
-    if "generated" not in st.session_state:
-        st.session_state.generated = False
+    except Exception as e:
+        st.error(f"Quiz generation error: {str(e)}")
+        return ""
 
 
-    # ------------------------------------
-    # INPUT OPTIONS
-    # ------------------------------------
+# ------------------------------------
+# SESSION STATE
+# ------------------------------------
 
-    option = st.selectbox(
-        "Choose input type",
-        ("YouTube URL", "Upload audio/video file"),
-    )
+if "questions" not in st.session_state:
+    st.session_state.questions = []
 
-    if option == "YouTube URL":
-        url = st.text_input("Enter YouTube URL")
+if "generated" not in st.session_state:
+    st.session_state.generated = False
 
-        if st.button("Generate Quiz"):
-            with st.spinner("Fetching transcript..."):
-                transcript_text = get_transcript(url)
 
-            if "Error" not in transcript_text:
-                quiz_text = generate_quiz_questions(transcript_text)
-                st.session_state.questions = parse_quiz_questions(quiz_text)
-                st.session_state.generated = True
+# ------------------------------------
+# FILE UPLOAD
+# ------------------------------------
 
-    elif option == "Upload audio/video file":
-        uploaded_file = st.file_uploader(
-            "Upload media file",
-            type=["mp3", "wav", "mp4", "mov"],
+uploaded_file = st.file_uploader(
+    "Upload audio/video file",
+    type=["mp3", "wav", "mp4", "mov"],
+)
+
+if uploaded_file and st.button("Generate Quiz"):
+
+    with st.spinner("Transcribing audio..."):
+        transcript_text = transcribe_audio(uploaded_file)
+
+    if "Error" not in transcript_text:
+
+        quiz_text = generate_quiz_questions(transcript_text)
+
+        st.session_state.questions = parse_quiz_questions(quiz_text)
+
+        st.session_state.generated = True
+
+
+# ------------------------------------
+# DISPLAY QUIZ
+# ------------------------------------
+
+if st.session_state.generated:
+
+    st.subheader("Quiz Questions")
+
+    score = 0
+
+    for i, q in enumerate(st.session_state.questions):
+
+        st.write(f"### {q['question']}")
+
+        answer = st.radio(
+            "Select answer:",
+            q["choices"],
+            key=f"q{i}",
         )
 
-        if uploaded_file and st.button("Generate Quiz"):
-            with st.spinner("Transcribing audio..."):
-                transcript_text = transcribe_audio(uploaded_file)
+        if answer == q["correct_answer"]:
+            score += 1
 
-            if "Error" not in transcript_text:
-                quiz_text = generate_quiz_questions(transcript_text)
-                st.session_state.questions = parse_quiz_questions(quiz_text)
-                st.session_state.generated = True
+    if st.button("Submit Quiz"):
 
-
-    # ------------------------------------
-    # DISPLAY QUIZ
-    # ------------------------------------
-
-    if st.session_state.generated:
-
-        st.subheader("Quiz Questions")
-
-        score = 0
-
-        for i, q in enumerate(st.session_state.questions):
-            st.write(f"### {q['question']}")
-
-            answer = st.radio(
-                "Select answer:",
-                q["choices"],
-                key=f"q{i}",
-            )
-
-            if answer == q["correct_answer"]:
-                score += 1
-
-        if st.button("Submit Quiz"):
-            st.success(
-                f"You scored {score} / {len(st.session_state.questions)}"
-            )
+        st.success(
+            f"You scored {score} / {len(st.session_state.questions)}"
+        )
+```

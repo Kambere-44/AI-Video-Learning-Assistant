@@ -5,77 +5,72 @@ import streamlit as st
 from pydub import AudioSegment
 from openai import OpenAI
 
-# --------------------------------
 
+# --------------------------------
 # MAIN FUNCTION FOR app.py
-
 # --------------------------------
-
 def run_doubt_bot():
 
-```
-st.header("❓ Doubt Solving Bot")
+    st.header("❓ Doubt Solving Bot")
 
-# Create OpenAI client
-client = OpenAI(api_key=st.secrets["OPENAI_API_KEY"])
-
-
-# --------------------------------
-# HELPER FUNCTIONS
-# --------------------------------
-
-def convert_to_supported_format(file):
-    audio = AudioSegment.from_file(file)
-
-    audio = audio.set_channels(1)
-    audio = audio.set_frame_rate(16000)
-
-    buffer = io.BytesIO()
-    audio.export(buffer, format="mp3", bitrate="64k")
-    buffer.seek(0)
-
-    return buffer
+    # Create OpenAI client
+    client = OpenAI(api_key=st.secrets["OPENAI_API_KEY"])
 
 
-def transcribe_audio(file):
-    file = convert_to_supported_format(file)
+    # --------------------------------
+    # HELPER FUNCTIONS
+    # --------------------------------
 
-    with tempfile.NamedTemporaryFile(delete=False, suffix=".mp3") as temp_file:
-        temp_file.write(file.getvalue())
-        temp_file_path = temp_file.name
+    def convert_to_supported_format(file):
+        audio = AudioSegment.from_file(file)
 
-    max_size = 25 * 1024 * 1024
-    if os.path.getsize(temp_file_path) > max_size:
-        os.remove(temp_file_path)
-        return "Error: File exceeds 25MB limit."
+        audio = audio.set_channels(1)
+        audio = audio.set_frame_rate(16000)
 
-    try:
-        with open(temp_file_path, "rb") as audio_file:
-            transcript = client.audio.transcriptions.create(
-                model="whisper-1",
-                file=audio_file
-            )
+        buffer = io.BytesIO()
+        audio.export(buffer, format="mp3", bitrate="64k")
+        buffer.seek(0)
 
-        return transcript.text
+        return buffer
 
-    except Exception as e:
-        return f"Error in transcription: {str(e)}"
 
-    finally:
-        if os.path.exists(temp_file_path):
+    def transcribe_audio(file):
+        file = convert_to_supported_format(file)
+
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".mp3") as temp_file:
+            temp_file.write(file.getvalue())
+            temp_file_path = temp_file.name
+
+        max_size = 25 * 1024 * 1024
+        if os.path.getsize(temp_file_path) > max_size:
             os.remove(temp_file_path)
+            return "Error: File exceeds 25MB limit."
+
+        try:
+            with open(temp_file_path, "rb") as audio_file:
+                transcript = client.audio.transcriptions.create(
+                    model="whisper-1",
+                    file=audio_file
+                )
+
+            return transcript.text
+
+        except Exception as e:
+            return f"Error in transcription: {str(e)}"
+
+        finally:
+            if os.path.exists(temp_file_path):
+                os.remove(temp_file_path)
 
 
-def answer_question(transcript, question):
+    def answer_question(transcript, question):
 
-    try:
-        transcript = transcript[:6000]
+        try:
+            transcript = transcript[:6000]
 
-        response = client.responses.create(
-            model="gpt-5-mini",
-            input=f"""
-```
-
+            response = client.responses.create(
+                model="gpt-5-mini",
+                input=f"""
 Using the following transcript as context,
 answer the question clearly and accurately.
 
@@ -85,57 +80,55 @@ Transcript:
 Question:
 {question}
 """,
-max_output_tokens=200,
-)
-
-```
-        if response.output_text:
-            return response.output_text
-        else:
-            return "No answer generated."
-
-    except Exception as e:
-        return f"Error in answering question: {str(e)}"
-
-
-# --------------------------------
-# STREAMLIT UI
-# --------------------------------
-
-st.subheader("Upload audio/video file")
-
-uploaded_file = st.file_uploader(
-    "Choose audio/video file",
-    type=["mp3", "mp4", "wav"],
-)
-
-if uploaded_file is not None:
-    if st.button("Transcribe File"):
-        with st.spinner("Transcribing audio..."):
-            transcript = transcribe_audio(uploaded_file)
-
-        if "Error" in transcript:
-            st.error(transcript)
-        else:
-            st.success("File transcribed successfully.")
-            st.session_state["transcript"] = transcript
-
-
-# --------------------------------
-# QUESTION SECTION
-# --------------------------------
-
-if "transcript" in st.session_state:
-
-    question = st.text_input("Ask a question about the content")
-
-    if st.button("Get Answer"):
-        with st.spinner("Generating answer..."):
-            answer = answer_question(
-                st.session_state["transcript"],
-                question,
+                max_output_tokens=200,
             )
 
-        st.markdown("### Answer")
-        st.write(answer)
-```
+            if response.output_text:
+                return response.output_text
+            else:
+                return "No answer generated."
+
+        except Exception as e:
+            return f"Error in answering question: {str(e)}"
+
+
+    # --------------------------------
+    # STREAMLIT UI
+    # --------------------------------
+
+    st.subheader("Upload audio/video file")
+
+    uploaded_file = st.file_uploader(
+        "Choose audio/video file",
+        type=["mp3", "mp4", "wav"],
+    )
+
+    if uploaded_file is not None:
+        if st.button("Transcribe File"):
+            with st.spinner("Transcribing audio..."):
+                transcript = transcribe_audio(uploaded_file)
+
+            if "Error" in transcript:
+                st.error(transcript)
+            else:
+                st.success("File transcribed successfully.")
+                st.session_state["transcript"] = transcript
+
+
+    # --------------------------------
+    # QUESTION SECTION
+    # --------------------------------
+
+    if "transcript" in st.session_state:
+
+        question = st.text_input("Ask a question about the content")
+
+        if st.button("Get Answer"):
+            with st.spinner("Generating answer..."):
+                answer = answer_question(
+                    st.session_state["transcript"],
+                    question,
+                )
+
+            st.markdown("### Answer")
+            st.write(answer)

@@ -1,3 +1,4 @@
+
 ---
 title: AI Video Learning Assistant
 emoji: 🎥
@@ -10,7 +11,7 @@ app_file: app.py
 pinned: false
 ---
 
-# 🎓 AI Learning Assistant
+# 🎓 AI Video Learning Assistant
 
 An AI-powered study assistant that helps students learn from recorded lectures.
 
@@ -54,8 +55,8 @@ The audio is transcribed using OpenAI Whisper, then processed by AI to generate 
 
 Clone the repository:
 
-git clone https://github.com/your-username/ai-learning-assistant.git
-cd ai-learning-assistant
+git clone https://https://github.com/Kambere-44/AI-Video-Learning-Assistant.git
+cd AI-Video-Learning-Assistant
 
 Install dependencies:
 
@@ -89,3 +90,6 @@ FFmpeg
 📜 License
 
 This project is for educational and research purposes.
+=======
+# AI-Video-Learning-Assistant
+AI Teaching Assistant that summarizes lectures, answers questions, generates slides, and creates quizzes from audio/video lectures.

@@ -9,15 +9,16 @@ from openai import OpenAI
 def run_quiz_bot():
 
     st.header("📝 Quiz Generator")
+    st.info("Upload a lecture and generate a quiz for students.")
 
     client = OpenAI(api_key=st.secrets["OPENAI_API_KEY"])
 
 
     # ------------------------------------
-    # HELPERS
+    # AUDIO CONVERSION
     # ------------------------------------
-
     def convert_to_supported_format(file):
+
         audio = AudioSegment.from_file(file)
         audio = audio.set_channels(1)
         audio = audio.set_frame_rate(16000)
@@ -29,20 +30,21 @@ def run_quiz_bot():
         return buffer
 
 
+    # ------------------------------------
+    # TRANSCRIPTION
+    # ------------------------------------
     def transcribe_audio(file):
+
         file = convert_to_supported_format(file)
 
         with tempfile.NamedTemporaryFile(delete=False, suffix=".mp3") as temp_file:
             temp_file.write(file.getvalue())
             temp_path = temp_file.name
 
-        max_size = 25 * 1024 * 1024
-        if os.path.getsize(temp_path) > max_size:
-            os.remove(temp_path)
-            return "Error: File exceeds 25MB limit."
-
         try:
+
             with open(temp_path, "rb") as audio_file:
+
                 transcript = client.audio.transcriptions.create(
                     model="whisper-1",
                     file=audio_file,
@@ -50,17 +52,65 @@ def run_quiz_bot():
 
             return transcript.text
 
-        except Exception as e:
-            return f"Error in transcription: {str(e)}"
-
         finally:
+
             if os.path.exists(temp_path):
                 os.remove(temp_path)
 
 
+    # ------------------------------------
+    # QUIZ GENERATION
+    # ------------------------------------
+    def generate_quiz_questions(text, num_questions):
+
+        text = text[:80000]
+
+        response = client.responses.create(
+            model="gpt-5-mini",
+            input=f"""
+You are a teacher creating a quiz.
+
+Generate {num_questions} multiple-choice questions from the lecture.
+
+Rules:
+- Each question must have 4 answer options.
+- Only ONE option must be correct.
+- Mark the correct answer with *.
+- Do NOT use the word "Wrong".
+- Incorrect answers must be believable distractors.
+
+Format exactly like this:
+
+Question text
+a) *Correct answer
+b) Incorrect option
+c) Incorrect option
+d) Incorrect option
+
+Lecture Text:
+{text}
+""",
+            max_output_tokens=2000,
+        )
+
+        quiz_text = ""
+
+        for item in response.output:
+            if item.type == "message":
+                for content in item.content:
+                    if content.type == "output_text":
+                        quiz_text += content.text
+
+        return quiz_text
+
+
+    # ------------------------------------
+    # PARSE QUIZ QUESTIONS
+    # ------------------------------------
     def parse_quiz_questions(quiz_text):
 
         questions = []
+
         blocks = quiz_text.split("\n\n")
 
         for block in blocks:
@@ -71,19 +121,23 @@ def run_quiz_bot():
                 continue
 
             question = lines[0]
+
             choices = []
             correct_answer = None
 
-            for line in lines[1:5]:
+            for line in lines[1:]:
 
-                if ") " in line:
+                if ")" in line:
 
-                    choice = line.split(") ", 1)[1]
+                    choice = line.split(")", 1)[1].strip()
 
                     if choice.startswith("*"):
+
                         correct_answer = choice[1:]
                         choices.append(correct_answer)
+
                     else:
+
                         choices.append(choice)
 
             if correct_answer:
@@ -99,97 +153,88 @@ def run_quiz_bot():
         return questions
 
 
-    def generate_quiz_questions(text):
-
-        text = text[:6000]
-
-        try:
-            response = client.responses.create(
-                model="gpt-5-mini",
-                input=f"""
-Generate 5 multiple choice questions.
-Each must have exactly ONE correct answer marked with *.
-
-Format:
-
-1. Question
-a) *Correct answer
-b) Wrong
-c) Wrong
-d) Wrong
-
-Text:
-{text}
-""",
-                max_output_tokens=800,
-            )
-
-            return response.output_text or ""
-
-        except Exception as e:
-            st.error(f"Quiz generation error: {str(e)}")
-            return ""
-
-
     # ------------------------------------
     # SESSION STATE
     # ------------------------------------
-
     if "questions" not in st.session_state:
         st.session_state.questions = []
 
     if "generated" not in st.session_state:
         st.session_state.generated = False
 
+    if "submitted" not in st.session_state:
+        st.session_state.submitted = False
+
 
     # ------------------------------------
-    # FILE UPLOAD
+    # UI
     # ------------------------------------
-
     uploaded_file = st.file_uploader(
-        "Upload audio/video file",
+        "Upload lecture audio/video",
         type=["mp3", "wav", "mp4", "mov"],
     )
 
+    num_questions = st.slider(
+        "Number of quiz questions",
+        5,
+        20,
+        10,
+    )
+
+
     if uploaded_file and st.button("Generate Quiz"):
 
-        with st.spinner("Transcribing audio..."):
+        with st.spinner("Transcribing lecture..."):
+
             transcript_text = transcribe_audio(uploaded_file)
 
-        if "Error" not in transcript_text:
+        with st.spinner("Generating quiz questions..."):
 
-            quiz_text = generate_quiz_questions(transcript_text)
+            quiz_text = generate_quiz_questions(
+                transcript_text,
+                num_questions,
+            )
 
-            st.session_state.questions = parse_quiz_questions(quiz_text)
+        st.session_state.questions = parse_quiz_questions(quiz_text)
 
-            st.session_state.generated = True
+        st.session_state.generated = True
+        st.session_state.submitted = False
 
 
     # ------------------------------------
     # DISPLAY QUIZ
     # ------------------------------------
-
     if st.session_state.generated:
 
         st.subheader("Quiz Questions")
 
-        score = 0
+        answers = {}
 
         for i, q in enumerate(st.session_state.questions):
 
             st.write(f"### {q['question']}")
 
-            answer = st.radio(
-                "Select answer:",
+            answers[i] = st.radio(
+                "Choose one:",
                 q["choices"],
                 key=f"q{i}",
+                label_visibility="collapsed"
             )
 
-            if answer == q["correct_answer"]:
-                score += 1
 
         if st.button("Submit Quiz"):
 
-            st.success(
-                f"You scored {score} / {len(st.session_state.questions)}"
-            )
+            score = 0
+
+            for i, q in enumerate(st.session_state.questions):
+
+                if answers[i] == q["correct_answer"]:
+                    score += 1
+
+            st.session_state.submitted = True
+            st.success(f"You scored {score} / {len(st.session_state.questions)}")
+
+            st.markdown("### Correct Answers")
+
+            for i, q in enumerate(st.session_state.questions):
+                st.write(f"{i+1}. {q['correct_answer']}")

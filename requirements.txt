@@ -1,6 +1,9 @@
-streamlit==1.15.2
-openai>=1.0.0
-pydub
 python-dotenv
+altair
+streamlit
+openai
+pydub
+python-pptx
+python-docx
+reportlab
 ffmpeg-python
-altair==4.2.2

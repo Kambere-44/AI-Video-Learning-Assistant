@@ -4,119 +4,270 @@ import tempfile
 import streamlit as st
 from pydub import AudioSegment
 from openai import OpenAI
+from docx import Document
+from reportlab.pdfgen import canvas
 
 
-# ----------------------------
-# MAIN FUNCTION FOR APP.PY
-# ----------------------------
 def run_summary_bot():
 
     st.header("📄 Summary Bot")
 
-    # Create OpenAI client
     client = OpenAI(api_key=st.secrets["OPENAI_API_KEY"])
 
-    # --------------------------------
-    # HELPER FUNCTIONS
-    # --------------------------------
+    st.info("Large lectures may take a few minutes to process.")
 
+
+    # -------------------------
+    # Convert audio format
+    # -------------------------
     def convert_to_supported_format(file):
+
         audio = AudioSegment.from_file(file)
-
-        # Convert to mono
         audio = audio.set_channels(1)
-
-        # Lower sample rate
         audio = audio.set_frame_rate(16000)
 
         buffer = io.BytesIO()
-
-        # Export compressed MP3
         audio.export(buffer, format="mp3", bitrate="64k")
-
         buffer.seek(0)
+
         return buffer
 
 
-    def transcribe_audio(file):
-        file = convert_to_supported_format(file)
+    # -------------------------
+    # Transcribe audio
+    # -------------------------
+    @st.cache_data(show_spinner=False)
+    def transcribe_audio(file_bytes):
+
+        file = convert_to_supported_format(file_bytes)
 
         with tempfile.NamedTemporaryFile(delete=False, suffix=".mp3") as temp_file:
             temp_file.write(file.getvalue())
-            temp_file_path = temp_file.name
+            temp_path = temp_file.name
 
-        # 25MB LIMIT CHECK
         max_size = 25 * 1024 * 1024
-        file_size = os.path.getsize(temp_file_path)
 
-        if file_size > max_size:
-            os.remove(temp_file_path)
-            return {
-                "error": True,
-                "message": "⚠️ File exceeds 25MB limit. Please upload a smaller file."
-            }
+        if os.path.getsize(temp_path) > max_size:
+            os.remove(temp_path)
+            return {"error": True, "message": "File exceeds 25MB limit"}
 
         try:
-            with open(temp_file_path, "rb") as audio_file:
+
+            with open(temp_path, "rb") as audio_file:
+
                 transcript = client.audio.transcriptions.create(
                     model="whisper-1",
                     file=audio_file
                 )
 
-            return {
-                "error": False,
-                "text": transcript.text
-            }
+            return {"error": False, "text": transcript.text}
 
         except Exception as e:
-            return {
-                "error": True,
-                "message": f"Error in transcription: {str(e)}"
-            }
+
+            return {"error": True, "message": str(e)}
 
         finally:
-            if os.path.exists(temp_file_path):
-                os.remove(temp_file_path)
+
+            if os.path.exists(temp_path):
+                os.remove(temp_path)
 
 
+    # -------------------------
+    # Split transcript into chunks
+    # -------------------------
+    def chunk_text(text, size=8000):
+
+        chunks = []
+        start = 0
+
+        while start < len(text):
+            end = start + size
+            chunks.append(text[start:end])
+            start = end
+
+        return chunks
+
+
+    # -------------------------
+    # Generate Lecture Notes
+    # -------------------------
+    @st.cache_data(show_spinner=False)
     def summarize_text(text):
 
-        text = text[:6000]
+        chunks = chunk_text(text)
 
-        try:
+        summaries = []
+
+        progress = st.progress(0)
+
+        for i, chunk in enumerate(chunks):
+
             response = client.responses.create(
                 model="gpt-5-mini",
-                input=f"Provide a concise summary of the following text:\n\n{text}",
-                max_output_tokens=200,
+                input=f"""
+You are an AI teaching assistant.
+
+Convert this lecture segment into structured notes.
+
+Include:
+- key concepts
+- definitions
+- explanations
+- examples
+
+Lecture Segment:
+{chunk}
+""",
+                max_output_tokens=800
             )
 
-            return response.output_text
+            part = ""
 
-        except Exception as e:
-            return f"Error in summarizing text: {str(e)}"
+            for item in response.output:
+                if item.type == "message":
+                    for content in item.content:
+                        if content.type == "output_text":
+                            part += content.text
+
+            summaries.append(part)
+
+            progress.progress((i + 1) / len(chunks))
+
+        combined_notes = "\n\n".join(summaries)
+
+        final = client.responses.create(
+            model="gpt-5-mini",
+            input=f"""
+Combine these lecture notes into one structured lesson.
+
+Ensure every section is complete and does not stop mid-sentence.
+
+Organize using:
+
+# Main Topic
+# Key Concepts
+# Definitions
+# Detailed Explanation
+# Examples
+# Key Points for Students
+# Student Questions
+# References
+
+Notes:
+{combined_notes}
+""",
+            max_output_tokens=5000
+        )
+
+        final_notes = ""
+
+        for item in final.output:
+            if item.type == "message":
+                for content in item.content:
+                    if content.type == "output_text":
+                        final_notes += content.text
+
+        return final_notes
 
 
-    # --------------------------------
-    # STREAMLIT UI
-    # --------------------------------
+    # -------------------------
+    # Create DOCX file
+    # -------------------------
+    def create_docx(text):
 
-    st.subheader("Upload audio/video file to summarize")
+        document = Document()
+        document.add_heading("Lecture Notes", level=1)
+
+        for line in text.split("\n"):
+            document.add_paragraph(line)
+
+        file_path = "lecture_notes.docx"
+        document.save(file_path)
+
+        return file_path
+
+
+    # -------------------------
+    # Create PDF file
+    # -------------------------
+    def create_pdf(text):
+
+        file_path = "lecture_notes.pdf"
+
+        c = canvas.Canvas(file_path)
+
+        y = 800
+
+        for line in text.split("\n"):
+            c.drawString(40, y, line)
+            y -= 20
+
+            if y < 40:
+                c.showPage()
+                y = 800
+
+        c.save()
+
+        return file_path
+
+
+    # -------------------------
+    # Streamlit UI
+    # -------------------------
+    st.subheader("Upload audio/video file to generate lecture notes")
 
     uploaded_file = st.file_uploader(
         "Choose audio/video file",
-        type=["mp3", "wav", "mp4", "mov"],
+        type=["mp3", "wav", "mp4", "mov"]
     )
 
-    if uploaded_file is not None:
-        if st.button("Generate Summary"):
 
-            with st.spinner("Transcribing audio..."):
+    if uploaded_file is not None:
+
+        if st.button("Generate Lecture Notes"):
+
+            with st.spinner("Transcribing lecture..."):
+
                 result = transcribe_audio(uploaded_file)
 
             if result["error"]:
-                st.error(result["message"])
-            else:
-                with st.spinner("Generating summary..."):
-                    summary = summarize_text(result["text"])
 
-                st.text_area("Summary", summary, height=250)
+                st.error(result["message"])
+
+            else:
+
+                with st.spinner("Generating lecture notes..."):
+
+                    notes = summarize_text(result["text"])
+
+                st.session_state["notes"] = notes
+                st.success("Lecture notes generated successfully")
+
+
+    # -------------------------
+    # Display notes
+    # -------------------------
+    if "notes" in st.session_state:
+
+        notes = st.session_state["notes"]
+
+        st.markdown("### 📚 Lecture Notes")
+
+        st.markdown(notes)
+
+        docx_file = create_docx(notes)
+        pdf_file = create_pdf(notes)
+
+        with open(docx_file, "rb") as file:
+            st.download_button(
+                label="Download as DOCX",
+                data=file,
+                file_name="lecture_notes.docx"
+            )
+
+        with open(pdf_file, "rb") as file:
+            st.download_button(
+                label="Download as PDF",
+                data=file,
+                file_name="lecture_notes.pdf"
+            )

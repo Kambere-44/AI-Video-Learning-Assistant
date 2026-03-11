@@ -6,7 +6,7 @@ st.set_page_config(
 )
 
 st.title("🎥 AI Video Learning Assistant")
-st.markdown("Learn from YouTube videos or uploaded lectures using AI")
+st.markdown("Learn from videos or uploaded lectures using AI")
 
 menu = st.sidebar.selectbox(
     "Choose Assistant",
